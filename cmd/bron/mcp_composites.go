@@ -98,7 +98,7 @@ func registerTxWaitForState(server *mcp.Server, sdkClient *sdk.BronClient) {
 		if err != nil {
 			return mcptools.ErrorResult(client.WrapAPIError(err)), nil, nil
 		}
-		return nil, mcptools.WrapUntrustedFields(output.HumanizeDates(result)), nil
+		return nil, mcptools.WrapUntrusted(output.HumanizeDates(result), mcptools.WrapOptions{SwitchAt: map[string]string{"transaction": "Transaction"}}), nil
 	})
 }
 
