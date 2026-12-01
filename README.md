@@ -14,7 +14,7 @@ If you only need a UI client, you don't need the CLI. It targets API consumers â
 
 ## Install
 
-### MacOS / Linux (Homebrew)
+### macOS / Linux (Homebrew)
 
 ```bash
 brew install bronlabs/apps/bron
