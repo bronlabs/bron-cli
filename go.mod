@@ -1,6 +1,6 @@
 module github.com/bronlabs/bron-cli
 
-go 1.26
+go 1.27.4
 
 require (
 	github.com/bronlabs/bron-api-toolkit v0.4.4
