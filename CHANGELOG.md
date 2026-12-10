@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.24 — 2026-12-10
+
+### Added
+- `bron hyperliquid orders|fills|positions|position-history|markets|trading-status` — read Hyperliquid orders, fills, positions and markets of a workspace.
+- `bron tx hyperliquid-order`, `hyperliquid-cancel`, `hyperliquid-update-leverage` and `hyperliquid-update-isolated-margin` transaction types.
+- Transaction limits carry `toHighRiskRecipients` in their destinations.
+- Address-book records carry `archivedAt` and `archivedBy`; `--sortBy` accepts `last-used` and `usage-count`.
+- Intent pair assets carry `symbolId`.
+
+### Changed
+- Built on bron-api-toolkit v0.4.5 and bron-sdk-go v0.1.26 (OpenAPI spec of 2026-12-10).
+- `toAddress` is required in NFT allowance params.
+
+### Fixed
+- MCP: `bron_tx_wait_for_state` and the `bron_tx_<type>` creators mark counterparty-written transaction fields as untrusted text.
+
+### Removed
+- `icon` of accounts, user profiles and workspaces, `imageId` of address-book records, `fromWorkspaceIcon` and `toWorkspaceIcon` of transactions; the API no longer returns them.
+
 ## 0.3.23 — 2026-11-18
 
 ### Changed
