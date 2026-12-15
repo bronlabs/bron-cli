@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.25 — 2026-12-15
+
+### Added
+- Account status `private-key-recovered`.
+
+### Changed
+- Built on bron-api-toolkit v0.4.7 and bron-sdk-go v0.1.27 (OpenAPI spec of 2026-12-15).
+
+### Fixed
+- Unquoted numbers in `--json`, `--file` and field flags such as `--params.amount` keep every digit; they were rounded through float64 before sending. Trailing data after the JSON value in `--json` or `--file` is now an error.
+
+### Removed
+- `--assetIds`, `--limit`, `--offset` and `--symbolIds` of `bron symbols get`; the API never read them.
+
 ## 0.3.24 — 2026-12-10
 
 ### Added

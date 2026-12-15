@@ -1,7 +1,7 @@
-github.com/bronlabs/bron-api-toolkit v0.4.5 h1:MUnV4zmdp4QOhUlHQ8j+Fm/3mPDEmpdn6N9qQbayTLU=
-github.com/bronlabs/bron-api-toolkit v0.4.5/go.mod h1:/2p7/4PKxY6lAnzCCRPVQp74Hvg/vMQRYH7C2FBKOj0=
-github.com/bronlabs/bron-sdk-go v0.1.26 h1:kQbyIxP8jR5gpAcddaXG+/wjwYvj5+e71DpmHcqFAOY=
-github.com/bronlabs/bron-sdk-go v0.1.26/go.mod h1:klZr0qKz4RByt9fQJSiGYjA7UH+NM1UG9EXtiUZA+9Y=
+github.com/bronlabs/bron-api-toolkit v0.4.7 h1:YnmBbCieSGK/puMgxJVXAnai48LkY8qezmrX36rQIkA=
+github.com/bronlabs/bron-api-toolkit v0.4.7/go.mod h1:/2p7/4PKxY6lAnzCCRPVQp74Hvg/vMQRYH7C2FBKOj0=
+github.com/bronlabs/bron-sdk-go v0.1.27 h1:g98V6+bB94tQVcRQZ+rU8BSdc+uRX1WLHSqQHt0nIuE=
+github.com/bronlabs/bron-sdk-go v0.1.27/go.mod h1:klZr0qKz4RByt9fQJSiGYjA7UH+NM1UG9EXtiUZA+9Y=
 github.com/cpuguy83/go-md2man/v2 v2.0.4/go.mod h1:tgQtvFlXSQOSOSIRvRPT7W67SCa46tRHOmNcaadrF8o=
 github.com/golang-jwt/jwt/v5 v5.3.1 h1:kYf81DTWFe7t+1VvL7eS+jKFVWaUnK9cB1qbwn63YCY=
 github.com/golang-jwt/jwt/v5 v5.3.1/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
