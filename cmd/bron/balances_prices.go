@@ -1,17 +1,13 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 
-	"github.com/bronlabs/bron-api-toolkit/catalog"
 	"github.com/bronlabs/bron-api-toolkit/mcptools"
 	"github.com/bronlabs/bron-api-toolkit/output"
-	"github.com/bronlabs/bron-cli/internal/client"
 )
 
 // The backend has no includePrices/includeNetworks on the balances endpoint,
@@ -50,7 +46,7 @@ func runBalancesWithEmbeds(cmd *cobra.Command, gf *globalFlags, wantsPrices, wan
 	}
 	ctx := cmd.Context()
 
-	balances, err := fetchBalances(ctx, cli, cmd)
+	balances, err := fetchList(ctx, cli, cmd, "balances")
 	if err != nil {
 		return err
 	}
@@ -78,33 +74,4 @@ func runBalancesWithEmbeds(cmd *cobra.Command, gf *globalFlags, wantsPrices, wan
 	}
 
 	return output.Print(balances)
-}
-
-// fetchBalances issues `GET /workspaces/{workspaceId}/balances` mirroring the
-// generated cligen flow: read every query-typed flag the user actually set
-// and forward to the backend. Stays in sync with HelpEntries automatically —
-// no hardcoded flag list to drift.
-func fetchBalances(ctx context.Context, cli *client.Client, cmd *cobra.Command) (interface{}, error) {
-	entry, ok := catalog.HelpEntries["balances"]["list"]
-	if !ok {
-		return nil, fmt.Errorf("balances list entry missing from generated HelpEntries")
-	}
-	queryNames := map[string]bool{}
-	for _, q := range entry.QueryParams {
-		queryNames[q.Name] = true
-	}
-	query := map[string]interface{}{}
-	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if !queryNames[f.Name] {
-			return
-		}
-		if v := f.Value.String(); v != "" {
-			query[f.Name] = v
-		}
-	})
-	var result interface{}
-	if err := cli.Do(ctx, entry.Method, entry.Path, nil, nil, query, &result); err != nil {
-		return nil, err
-	}
-	return result, nil
 }

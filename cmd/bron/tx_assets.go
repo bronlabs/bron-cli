@@ -56,7 +56,7 @@ func runTxListWithAssets(cmd *cobra.Command, gf *globalFlags) error {
 	}
 	ctx := cmd.Context()
 
-	txs, err := fetchTxList(ctx, cli, cmd)
+	txs, err := fetchList(ctx, cli, cmd, "tx")
 	if err != nil {
 		return err
 	}
@@ -76,24 +76,27 @@ func runTxListWithAssets(cmd *cobra.Command, gf *globalFlags) error {
 	return output.Print(txs)
 }
 
-func fetchTxList(ctx context.Context, cli *client.Client, cmd *cobra.Command) (interface{}, error) {
-	entry, ok := catalog.HelpEntries["tx"]["list"]
+func fetchList(ctx context.Context, cli *client.Client, cmd *cobra.Command, resource string) (interface{}, error) {
+	entry, ok := catalog.HelpEntries[resource]["list"]
 	if !ok {
-		return nil, fmt.Errorf("tx list entry missing from generated HelpEntries")
+		return nil, fmt.Errorf("%s list entry missing from generated HelpEntries", resource)
 	}
 	queryNames := map[string]bool{}
 	for _, q := range entry.QueryParams {
 		queryNames[q.Name] = true
 	}
-	query := map[string]interface{}{}
+
+	flags := map[string]interface{}{}
 	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if !queryNames[f.Name] {
-			return
-		}
-		if v := f.Value.String(); v != "" {
-			query[f.Name] = v
+		if queryNames[f.Name] {
+			flags[f.Name] = f.Value.String()
 		}
 	})
+	query, err := compactQuery(flags)
+	if err != nil {
+		return nil, err
+	}
+
 	var result interface{}
 	if err := cli.Do(ctx, entry.Method, entry.Path, nil, nil, query, &result); err != nil {
 		return nil, err

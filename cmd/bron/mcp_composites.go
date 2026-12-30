@@ -79,7 +79,7 @@ func registerTxWaitForState(server *mcp.Server, sdkClient *sdk.BronClient) {
 					Type:        "array",
 					Items:       &jsonschema.Schema{Type: "string"},
 					MinItems:    ptr(1),
-					Description: "Statuses to wake on. Common terminal set: completed, canceled, expired, error, failed-on-blockchain, removed-from-blockchain. Match is exact (kebab-case wire values).",
+					Description: "Statuses to wake on. Common terminal set: completed, partially-completed, canceled, expired, error, failed-on-blockchain, removed-from-blockchain. Match is exact (kebab-case wire values).",
 				},
 				"timeoutSec": {
 					Type:        "integer",

@@ -37,7 +37,8 @@ const helpOverview = "# Bron MCP — agent guide\n\n" +
 	"  requested amount, a swap's quoted rate). NOT what settled.\n" +
 	"- `_embedded.events[]` — the **settlement facts**: the actual on-chain\n" +
 	"  movements, each with `amount`, `assetId`, `symbol`, `networkId`,\n" +
-	"  `eventType` (`in`/`out`) and `usdAmount`.\n\n" +
+	"  `eventType` (`in`, `out`, `fee`, rewards, …; signs are in the topic\n" +
+	"  `tx-aggregation`) and `usdAmount`.\n\n" +
 	"**For any financial total — volume, net flow, P&L — aggregate\n" +
 	"`_embedded.events[]`, never `params.amount`.** Summing `params.amount`\n" +
 	"gives a plausible but wrong number, especially for swaps, bridges,\n" +
@@ -50,7 +51,7 @@ const helpOverview = "# Bron MCP — agent guide\n\n" +
 	"  `transactionId,status,_embedded.events.usdAmount`. A path crossing an\n" +
 	"  array applies to every element. List each leaf (no `{a,b}` groups).\n" +
 	"- `jq` — a gojq program to filter/reshape/aggregate server-side, e.g.\n" +
-	"  `.transactions | length`. Sandboxed: no env, no stdin, no imports;\n" +
+	"  `[.transactions[].status] | unique`. Sandboxed: no env, no stdin, no imports;\n" +
 	"  time- and size-bounded. A bad program returns an error you can fix.\n\n" +
 	"## Topics (call with topic:\"…\")\n\n" +
 	"- `tx-aggregation` — volume, net-by-asset, count-by-status jq recipes.\n" +
@@ -67,16 +68,26 @@ const helpOverview = "# Bron MCP — agent guide\n\n" +
 
 var helpTopics = map[string]string{
 	"tx-aggregation": "# jq recipes — transaction aggregation\n\n" +
-		"All assume `bron_tx_list` with `includeEvents: true`. Amounts come from\n" +
-		"`_embedded.events[]`, the settlement facts.\n\n" +
+		"All assume `bron_tx_list` with `includeEvents: true` and `limit: 200` (the\n" +
+		"default page is 50 rows). Amounts come from `_embedded.events[]`, the\n" +
+		"settlement facts. `hasMore: true` means the result covers only this page:\n" +
+		"raise `offset` by the `limit` you used and combine the pages. The API returns\n" +
+		"at most 1000 events per reply: if `events` is 900 or more, some may be missing,\n" +
+		"so discard the page and repeat the same `offset` with a lower `limit`. On every\n" +
+		"page pass `sortBy: \"activity\"` and the same absolute\n" +
+		"`terminatedAtTo`: it leaves only finished transactions, so rows do not move\n" +
+		"between pages.\n\n" +
 		"**Total USD volume** (sum of every event's usd value):\n" +
-		"```\n[.transactions[]._embedded.events[]? | (.usdAmount // \"0\" | tonumber)] | add\n```\n\n" +
-		"**Net USD flow** (in positive, out negative):\n" +
-		"```\n[.transactions[]._embedded.events[]? | (.usdAmount // \"0\" | tonumber) * (if .eventType==\"in\" then 1 else -1 end)] | add\n```\n\n" +
+		"```\n{total: ([.transactions[]._embedded.events[]? | (.usdAmount // \"0\" | tonumber)] | add // 0), events: ([.transactions[]._embedded.events[]?] | length), hasMore: ._embedded.hasMore}\n```\n\n" +
+		"**Net USD flow** (transfers in and rewards positive, transfers out and fees\n" +
+		"negative, borrowed funds positive, repaid or liquidated negative, everything\n" +
+		"else 0; a `loyalty-reward` is 0 because its transfer is a separate `in`):\n" +
+		"```\n{netUsd: ([.transactions[]._embedded.events[]? | (.usdAmount // \"0\" | tonumber) * (if .eventType | IN(\"in\",\"nft-in\",\"stake-earn-reward\",\"canton-reward\",\"loan-borrow\") then 1 elif .eventType | IN(\"out\",\"fee\",\"nft-out\",\"negative-deposit\",\"canton-holding-fee\",\"loan-repay\",\"loan-liquidation\") then -1 else 0 end)] | add // 0), events: ([.transactions[]._embedded.events[]?] | length), hasMore: ._embedded.hasMore}\n```\n\n" +
 		"**Net amount per asset:**\n" +
-		"```\n[.transactions[]._embedded.events[]? | {k:(.assetId+\"|\"+.symbol), amt:((.amount // \"0\" | tonumber)*(if .eventType==\"in\" then 1 else -1 end))}]\n| group_by(.k) | map({asset:.[0].k, net:(map(.amt)|add)})\n```\n\n" +
-		"**Count by status:**\n" +
-		"```\n.transactions | group_by(.status) | map({status:.[0].status, n:length})\n```\n",
+		"```\n{assets: ([.transactions[]._embedded.events[]? | {k:(.assetId+\"|\"+.symbol), amt:((.amount // \"0\" | tonumber)*(if .eventType | IN(\"in\",\"nft-in\",\"stake-earn-reward\",\"canton-reward\",\"loan-borrow\") then 1 elif .eventType | IN(\"out\",\"fee\",\"nft-out\",\"negative-deposit\",\"canton-holding-fee\",\"loan-repay\",\"loan-liquidation\") then -1 else 0 end))}]\n| group_by(.k) | map({asset:.[0].k, net:(map(.amt)|add)})), events: ([.transactions[]._embedded.events[]?] | length), hasMore: ._embedded.hasMore}\n```\n\n" +
+		"**Count by status** (without `terminatedAtTo`; approximate across pages while\n" +
+		"transactions change status):\n" +
+		"```\n{statuses: (.transactions | group_by(.status) | map({status:.[0].status, n:length})), hasMore: ._embedded.hasMore}\n```\n",
 	"events-vs-params": "# Settlement (events) vs intent (params)\n\n" +
 		"`params.amount` is what the user *asked for*; `_embedded.events[].amount`\n" +
 		"is what *actually moved on-chain*. They diverge whenever a transaction is\n" +
@@ -95,7 +106,8 @@ var helpTopics = map[string]string{
 		"Filter rows then project:\n" +
 		"```\njq: \"[.transactions[] | select(.status==\\\"completed\\\") | {id:.transactionId, ts:.createdAt}]\"\n```\n\n" +
 		"Just a count or a single number:\n" +
-		"```\njq: \".transactions | length\"\n```\n\n" +
+		"```\njq: \"{n: (.transactions | length), hasMore: ._embedded.hasMore}\"\n```\n\n" +
+		"The default page is 50 rows, the maximum `limit` is 999.\n\n" +
 		"If a `fields` path yields nothing, the field may not exist OR your path\n" +
 		"is wrong — call `bron_help` with `tool:\"<name>\"` to confirm the shape.\n",
 }

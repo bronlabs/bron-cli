@@ -1,12 +1,19 @@
 package client
 
 import (
+	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	sdkhttp "github.com/bronlabs/bron-sdk-go/sdk/http"
 
 	"github.com/bronlabs/bron-api-toolkit/mcptools"
+
+	"github.com/bronlabs/bron-cli/internal/auth"
+	"github.com/bronlabs/bron-cli/internal/config"
 )
 
 func TestWrapAPIErrorMapsSDKError(t *testing.T) {
@@ -24,5 +31,39 @@ func TestWrapAPIErrorPassesThroughNonAPIError(t *testing.T) {
 	base := errors.New("dial tcp: timeout")
 	if got := WrapAPIError(base); got != base {
 		t.Fatalf("non-APIError should pass through unchanged, got %v", got)
+	}
+}
+
+func TestDoSendsEmptyObjectForPostWithoutBody(t *testing.T) {
+	bodies := map[string]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		bodies[r.Method] = string(b)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	pair, err := auth.GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwk, err := pair.Private.MarshalCompact()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli, err := New(&config.Profile{Workspace: "wexample", BaseURL: srv.URL, APIKey: jwk})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]string{http.MethodPost: "{}", http.MethodGet: "", http.MethodDelete: ""}
+	for method := range want {
+		var out any
+		if err := cli.Do(context.Background(), method, "/x", nil, nil, nil, &out); err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+		if bodies[method] != want[method] {
+			t.Errorf("%s body = %q, want %q", method, bodies[method], want[method])
+		}
 	}
 }

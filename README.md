@@ -98,7 +98,7 @@ Examples:
 
   bron mcp                              # stdio MCP server, foreground (curated default tool set)
   bron mcp --read-only                  # GET endpoints + tx dry-run only — no withdrawals/approvals
-  bron mcp --tools all                  # register every endpoint (full surface)
+  bron mcp --tools all                  # register the full tool set
   bron mcp --tools bron_tx_list,bron_balances_list   # explicit allow-list
   bron mcp install --target claude-desktop      # register `bron mcp` in Claude Desktop's mcp.json
   bron mcp install --target cursor              # ~/.cursor/mcp.json
@@ -237,7 +237,7 @@ BRON_PROFILE=staging                                 bron tx list
 BRON_WORKSPACE_ID=<workspaceId>                      bron tx list
 BRON_API_KEY="$(op read 'op://Personal/Bron/jwk')"   bron tx list   # raw JWK bytes; never lands on disk
 BRON_API_KEY_FILE=~/.config/bron/keys/other.jwk      bron tx list
-BRON_BASE_URL=https://api-staging.bron.org           bron tx list
+BRON_BASE_URL=https://<api-host>                     bron tx list
 BRON_PROXY=http://user:pass@proxy:8080               bron tx list
 HTTPS_PROXY=http://proxy:8080                        bron tx list   # standard env vars are honored too
 BRON_CONFIG=/tmp/cli.yaml                            bron config show
@@ -264,11 +264,11 @@ Special case — `bron tx <type>` (e.g. `bron tx withdrawal`, `bron tx allowance
 
 ## MCP server (`bron mcp`)
 
-`bron` doubles as a Model Context Protocol stdio server when invoked with the `mcp` subcommand — same pattern as `gh mcp` / `stripe mcp`. By default it exposes a curated tool subset: the standard read tools (`bron_tx_list`, `bron_balances_list`, `bron_accounts_list`, …), the generic `bron_tx_create` (rather than a tool per transaction type) plus `bron_tx_withdrawal` as the one typed shortcut for the dominant send path, the write actions (`bron_tx_approve`, `bron_address_book_create`, …), a long-poll `bron_tx_wait_for_state`, and `bron_help` for discovery. Single-item lookups fold into their list tool (fetch one by passing an id filter). Pass `--tools all` to register every endpoint, or `--tools a,b,c` to pin an explicit allow-list.
+`bron` doubles as a Model Context Protocol stdio server when invoked with the `mcp` subcommand — same pattern as `gh mcp` / `stripe mcp`. By default it exposes a curated tool subset: the standard read tools (`bron_tx_list`, `bron_balances_list`, `bron_accounts_list`, …), the generic `bron_tx_create` (rather than a tool per transaction type) plus `bron_tx_withdrawal` as the one typed shortcut for the dominant send path, the write actions (`bron_tx_approve`, `bron_address_book_create`, …), a long-poll `bron_tx_wait_for_state`, and `bron_help` for discovery. Single-item lookups fold into their list tool (fetch one by passing an id filter). Pass `--tools all` to register the full set, or `--tools a,b,c` to pin an explicit allow-list.
 
 Auth follows the same precedence as the rest of the CLI: active profile, then env (`BRON_PROFILE`, `BRON_API_KEY` / `BRON_API_KEY_FILE`, `BRON_WORKSPACE_ID`, `BRON_BASE_URL`, `BRON_PROXY`).
 
-The fastest way to wire it into a host: `bron mcp install --target <host>` edits the host's `mcp.json` (or runs `claude mcp add` for Claude Code). Idempotent, registers the absolute path of the running binary so future `brew upgrade` swaps stay live.
+The fastest way to wire it into a host: `bron mcp install --target <host>` edits the host's `mcp.json` (or runs `claude mcp add` for Claude Code). Idempotent, registers the absolute path of the running binary, so with Homebrew on macOS the entry stays valid after `brew upgrade`. If the entry points into a versioned directory, as it can on Linux, re-run `install` after an upgrade. A running server keeps the old version: restart the host or reconnect the server to pick up the new one.
 
 ```bash
 bron mcp install --target claude-desktop          # ~/Library/Application Support/Claude/claude_desktop_config.json
@@ -305,10 +305,10 @@ bron mcp install --target claude-code --read-only
 claude mcp add bron-readonly -- bron mcp --read-only
 ```
 
-Pass `--tools <list>` to pin an explicit comma-separated allow-list of tool names, or `--tools all` for the full surface. `--tools` and `--read-only` compose as an intersection:
+Pass `--tools <list>` to pin an explicit comma-separated allow-list of tool names, or `--tools all` for the full set. `--tools` and `--read-only` compose as an intersection:
 
 ```bash
-bron mcp --tools all                                 # every endpoint
+bron mcp --tools all                                 # the full tool set
 bron mcp --tools bron_tx_list,bron_balances_list     # only these two
 ```
 
@@ -405,7 +405,6 @@ error: Transaction `i2rvrwzgzj…` not found!
 
 - `code` is the stable error-code slug — branch on it in scripts; never on the human message.
 - `id` is the per-request correlation ID (header `Correlation-Id`). Quote it when reporting issues; SDKs expose the same value as `RequestID` / MCP error payload `requestId`.
-- Enum-typed query flags (`--statuses`, `--transactionTypes`, …) are validated client-side before the request hits the wire — bad values fail with `error: --<flag>: invalid value "<bad>" (allowed: …)`, exit 1.
 
 | Status | Exit | |
 |---|---|---|

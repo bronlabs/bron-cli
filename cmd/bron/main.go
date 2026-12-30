@@ -117,7 +117,7 @@ const rootExample = `  bron help
   bron tx list --output yaml
   bron tx list --output table --columns transactionId,status,transactionType,createdAt
   bron tx list --output table --cell-max 0           # disable column truncation; full IDs/addresses
-  bron tx list --output jsonl | jq '.[] | select(.status=="signed")'    # heavier transformations: pipe to jq
+  bron tx list --output jsonl | jq 'select(.status=="signed")'    # heavier transformations: pipe to jq
 
   bron deposit-addresses list --accountId <accountId> --networkId ETH
 
@@ -209,7 +209,7 @@ func main() {
 	root.PersistentFlags().IntVar(&gf.cellMax, "cell-max", 28, "max chars per table cell; 0 disables truncation")
 	root.PersistentFlags().StringVar(&gf.embed, "embed", "", "comma list of related entities to embed in the response (e.g. events,settings,permission-groups). Each token routes to the matching backend includeXxx flag if the endpoint exposes one")
 	root.PersistentFlags().BoolVar(&gf.schema, "schema", false, "print JSON schema (request + response) for the command instead of running it")
-	root.PersistentFlags().BoolVar(&gf.debug, "debug", false, "print debug logs to stderr (envelope dumps, ping/pong, dial attempts) — useful for `bron tx subscribe` and other long-running commands")
+	root.PersistentFlags().BoolVar(&gf.debug, "debug", false, "print WebSocket debug logs to stderr (dials, subscriptions, frame sizes, reconnects) for bron tx subscribe and bron mcp; REST requests are not logged")
 
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		output.SetFormat(gf.output)

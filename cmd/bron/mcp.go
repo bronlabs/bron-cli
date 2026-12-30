@@ -67,8 +67,7 @@ func newMCPCmd(gf *globalFlags) *cobra.Command {
 		Short: "Run a Model Context Protocol (MCP) server exposing Bron API tools",
 		Long: `Run a Model Context Protocol (MCP) server over stdio.
 
-The server exposes every Bron public-API endpoint that the CLI knows about as
-a typed MCP tool — read endpoints (` + "`bron_accounts_list`, `bron_balances_list`, " +
+The server exposes Bron public-API endpoints as typed MCP tools — read endpoints (` + "`bron_accounts_list`, `bron_balances_list`, " +
 			"`bron_tx_list`, ...) and write endpoints (`bron_tx_withdrawal`, " +
 			"`bron_tx_approve`, `bron_address_book_create`, ...)" + `. Tools route through
 the same HTTP client as the CLI, so behaviour matches ` + "`bron <resource> <verb>`" + `
@@ -105,7 +104,7 @@ agents that should observe a workspace without being able to move funds (CI
 runs, audit pipelines, untrusted prompt sources).
 
 By default the server registers a curated tool subset (the generic
-` + "`bron_tx_create`" + ` rather than all 15 per-type creators, etc.). Pass
+` + "`bron_tx_create`" + ` rather than the per-type creators, etc.). Pass
 ` + "`--tools a,b,c`" + ` to register an explicit allow-list, or ` + "`--tools all`" + ` for the
 full surface. ` + "`--tools`" + ` and ` + "`--read-only`" + ` compose as an intersection.`,
 		Example: `  bron mcp                                       # stdio server, curated tool set
@@ -289,9 +288,15 @@ Security model — important to read before using these tools:
    cancelling transactions, creating or deleting address-book records all
    fall under this rule.
 
-3. **External IDs (` + "`externalId`" + `) are idempotency keys.** Reuse the same
-   ` + "`externalId`" + ` to retry the same logical operation without creating a
-   duplicate. Never reuse an ` + "`externalId`" + ` for a different payload.
+3. **External IDs (` + "`externalId`" + `) are idempotency keys**, unique per account.
+   Reuse the same ` + "`externalId`" + ` to retry the same operation. A repeated create
+   always answers 409 ` + "`already-exists`" + `: the transaction already exists. Read it
+   with ` + "`bron_tx_list`" + ` by ` + "`accountId`" + ` + ` + "`externalId`" + `, never send a new
+   ` + "`externalId`" + `. ` + "`bron_tx_bulk_create`" + ` reports a repeat as an item with status
+   ` + "`error`" + ` and the existing ` + "`transactionId`" + `. If the existing transaction ended
+   without success (canceled, expired, error, failed-on-blockchain,
+   removed-from-blockchain), a new attempt is a new operation with its own
+   ` + "`externalId`" + `, only after the user explicitly confirms.
 
 4. **Read-only mode**: if the operator launched this server with
    ` + "`bron mcp --read-only`" + `, only GET endpoints + ` + "`bron_tx_dry_run`" + ` are
@@ -358,7 +363,7 @@ their replies (and your context) small:
     reach for this first.
   - ` + "`jq`" + ` — a jq program (gojq-compatible) for filtering/aggregation
     beyond plain projection, e.g.
-    ` + "`[.transactions[] | select(.status==\"pending\") | {id: .transactionId, amt: .params.amount}]`" + `.
+    ` + "`[.transactions[] | select(.status==\"waiting-approval\") | {id: .transactionId, amt: .params.amount}]`" + `.
     Runs server-side after ` + "`fields`" + `. Sandboxed: no env, no stdin, no
     imports; time- and size-bounded. A bad program returns an error you can
     correct and retry.
@@ -504,7 +509,7 @@ func topFieldDescription(name string) string {
 	case "expiresAt":
 		return "Optional expiry — ISO 8601 or epoch millis."
 	case "externalId":
-		return "Idempotency key — unique per account; reuse on retry to avoid duplicates."
+		return "Idempotency key — unique per account; reuse on retry. A repeat answers 409 already-exists: read the existing transaction."
 	}
 	return ""
 }
@@ -552,14 +557,17 @@ var preCallValidators = map[string]func(in map[string]any) error{
 const MaxBulkCreateTransactions = 50
 
 func validateBulkCreateCap(in map[string]any) error {
-	body, ok := in["body"].(map[string]any)
-	if !ok {
-		return nil
+	baseline, err := mcptools.ExtractBodyBaseline(in)
+	if err != nil {
+		return err
 	}
-	txs, ok := body["transactions"].([]any)
-	if !ok {
-		return nil
+	payload, err := body.Compose(baseline, map[string]string{"transactions": mcptools.StringValue(in["transactions"])})
+	if err != nil {
+		return err
 	}
+
+	root, _ := payload.(map[string]any)
+	txs, _ := root["transactions"].([]any)
 	if len(txs) > MaxBulkCreateTransactions {
 		return fmt.Errorf("bron_tx_bulk_create accepts at most %d transactions per call (got %d). Split into smaller batches and call the tool multiple times — backend imposes its own approval-policy and rate limits on top",
 			MaxBulkCreateTransactions, len(txs))

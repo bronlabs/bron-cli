@@ -124,6 +124,10 @@ func (c *Client) Do(ctx context.Context, method, path string, pathParams map[str
 	for name, val := range pathParams {
 		resolved = strings.ReplaceAll(resolved, "{"+name+"}", url.PathEscape(val))
 	}
+	if body == nil && method == http.MethodPost {
+		body = struct{}{}
+	}
+
 	opts := sdkhttp.RequestOptions{Method: method, Path: resolved, Body: body, Query: query}
 	if result == nil {
 		return WrapAPIError(c.http.RequestWithContext(ctx, nil, opts))

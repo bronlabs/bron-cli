@@ -122,7 +122,7 @@ stable exit code:
 
   error: <human-readable message>
     status: <http-status>
-    code:   <STABLE_CODE>
+    code:   <error-code>
     id:     <correlation-id>
 
   401 / 403   → exit 3   (not authorized)
@@ -137,26 +137,32 @@ Branch on "code" (stable slug) — never on the human message. Quote "id" when
 reporting issues; the SDKs expose the same value as APIError.RequestID, and
 the MCP error payload as "requestId".
 
-Enum-typed query flags (--statuses, --transactionTypes, …) are validated
-client-side before the request hits the wire. Invalid values fail with
-"error: --<flag>: invalid value \"<bad>\" (allowed: …)" and exit 1, no API
-call is made.
-
 Reference: https://developer.bron.org/sdk/cli/errors`,
 
 	"idempotency": `Idempotency — externalId for safe retries
 
 Every transaction-creation call accepts an "externalId". It is your client-side
-unique key for a single business action. Bron de-duplicates by (workspace, externalId):
-retrying the same call with the same externalId returns the existing transaction
-instead of creating a new one.
+unique key for a single business action. Bron de-duplicates by (accountId, externalId).
+A repeated create always answers 409 "already-exists" (exit code 6), whether the body
+is the same or not. It means "the transaction already exists": read it, never send a
+new externalId. Exit code 6 covers every 409, so check "code" as well.
+
+"bron tx bulk-create" reports per item: the call succeeds, and a repeated item comes
+back with status "error" and the transactionId of the existing transaction. Read that
+transaction, never resend the item with a new externalId.
+
+If the existing transaction ended without success (canceled, expired, error,
+failed-on-blockchain, removed-from-blockchain), a new attempt is a new operation
+with its own externalId. Start it only after a person explicitly confirms.
 
   • Generate it on YOUR side, before the call:   --externalId <idempotencyKey>
   • Persist it before sending the request — survive crashes, network blips, retries.
   • Different attempts of the same logical action: SAME externalId.
   • Different logical actions: DIFFERENT externalId, even on the same account.
+  • Read the existing transaction after "already-exists":
+    bron tx list --accountId <accountId> --externalId <idempotencyKey>
 
-Without externalId, retries can double-spend. Always set it for write operations.
+A new externalId always creates a second transaction.
 
 Reference: https://developer.bron.org/sdk/cli/cookbook`,
 
@@ -209,7 +215,7 @@ Machine-friendly switches that work in both modes:
 
   • bron help --schema                 — full CLI schema (every command, every body/response
                                          type) as JSON. One call, no follow-ups.
-  • bron help <resource> <verb>        — per-command JSON: usage + flags + body + response.
+  • bron help <resource> <verb> --schema — per-command JSON: usage + flags + body + response.
   • --output json | yaml | jsonl       — structured output for parsing.
   • --columns dotted.path,…            — projection without piping to jq.
   • Pipe to jq for transformations     — bron tx list --output jsonl | jq ...
@@ -222,18 +228,19 @@ Recommended agent flow (CLI mode):
   3. Always supply --externalId for write operations.
   4. Parse --output json; rely on exit codes for branching.
 
-For MCP mode, "tools/list" returns the same surface as --schema; the long-poll
-"bron_tx_wait_for_state" tool replaces the bash subscribe + Monitor pattern
-for single-tx waits. Pair with the bron-skills (https://github.com/bronlabs/bron-skills)
-package for vetted Claude/Cursor/etc. skill packs.
+For MCP mode, "tools/list" returns a curated subset by default and the full set
+with "bron mcp --tools all"; the long-poll "bron_tx_wait_for_state" tool replaces
+the bash subscribe + Monitor pattern for single-tx waits. Pair with the bron-skills
+(https://github.com/bronlabs/bron-skills) package for vetted Claude/Cursor/etc. skill packs.
 
 Reference: https://developer.bron.org/sdk/cli/agents`,
 
 	"mcp": `MCP — Model Context Protocol server
 
 The "bron" binary doubles as a stdio MCP server when invoked with the "mcp"
-subcommand. Same pattern as "gh mcp" / "stripe mcp": every public-API endpoint
-becomes a typed MCP tool the agent can call directly, no shell quoting.
+subcommand. Same pattern as "gh mcp" / "stripe mcp": public-API endpoints
+become typed MCP tools the agent can call directly, no shell quoting. The default
+is a curated set; "bron mcp --tools all" registers the full one.
 
   bron mcp                  # stdio server, foreground (run from your MCP host)
   bron mcp --read-only      # GET endpoints + tx dry-run only — no withdraws
@@ -261,7 +268,8 @@ What's exposed:
 
   • Read endpoints       bron_tx_list, bron_balances_list, bron_workspace_info, …
   • Write endpoints      bron_tx_withdrawal, bron_tx_approve, bron_address_book_create, …
-  • Tx shortcuts         bron_tx_<type> for every transactionType (withdrawal, allowance, bridge, …)
+  • Tx shortcuts         bron_tx_withdrawal by default; the other bron_tx_<type>
+                         shortcuts (allowance, bridge, …) with --tools all
   • Long-poll wait       bron_tx_wait_for_state — subscribe to one transactionId,
                          return on first match in expectedStates, or timeout with
                          a continuation hint. Universal across MCP clients.

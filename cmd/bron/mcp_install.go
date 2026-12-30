@@ -143,9 +143,11 @@ Supported targets:
   cline            - edits Cline's cline_mcp_settings.json under the VS Code
                      globalStorage directory
 
-The server entry is registered with the path returned by os.Executable() — on
-Homebrew that's the symlink under /opt/homebrew/bin/, so future "brew upgrade"
-swaps stay live without re-running install.`,
+The server entry is registered with the path returned by os.Executable(). With
+Homebrew on macOS that's the symlink under /opt/homebrew/bin/, so the entry stays
+valid after "brew upgrade". If the entry points into a versioned directory, as it
+can on Linux, re-run install after an upgrade. A running server keeps the old
+version: restart the host or reconnect the server to pick up the new one.`,
 		Example: `  bron mcp install --target claude-desktop
   bron mcp install --target cursor --read-only
   bron mcp install --target cline --name bron-staging
