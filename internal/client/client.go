@@ -27,20 +27,6 @@ type Client struct {
 // from $BRON_API_KEY or read from KeyFile on disk. Workspace ID is interpolated
 // into request paths via Do().
 func New(p *config.Profile) (*Client, error) {
-	if p.Workspace == "" {
-		return nil, fmt.Errorf("workspace not set (configure ~/.config/bron/config.yaml or pass --workspace)")
-	}
-	return newClient(p)
-}
-
-// NewForBootstrap is the workspace-less variant of New, intended for the
-// `bron config init` flow before we know which workspace this key is bound
-// to. Right for paths that don't carry `{workspaceId}` (e.g. GET /workspaces);
-// any path that needs interpolation will produce an unresolved literal,
-// which is the desired hard-fail signal for misuse.
-func NewForBootstrap(p *config.Profile) (*Client, error) { return newClient(p) }
-
-func newClient(p *config.Profile) (*Client, error) {
 	keyBytes, err := p.LoadKey()
 	if err != nil {
 		return nil, err
@@ -120,6 +106,10 @@ func redactProxy(raw string) string {
 // numeric leaves arrive as json.Number; output formatters then emit them
 // verbatim.
 func (c *Client) Do(ctx context.Context, method, path string, pathParams map[string]string, body, query, result interface{}) error {
+	if c.WorkspaceID == "" && strings.Contains(path, "{workspaceId}") {
+		return fmt.Errorf("workspace not set (configure ~/.config/bron/config.yaml or pass --workspace)")
+	}
+
 	resolved := strings.ReplaceAll(path, "{workspaceId}", url.PathEscape(c.WorkspaceID))
 	for name, val := range pathParams {
 		resolved = strings.ReplaceAll(resolved, "{"+name+"}", url.PathEscape(val))

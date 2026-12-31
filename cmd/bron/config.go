@@ -266,12 +266,8 @@ func colorizeWorkspaceName(name string) string {
 // Single-workspace API keys (the common case) auto-resolve. If the response
 // somehow contains multiple workspaces (e.g. the key was attached to a
 // shared user account), the user picks one interactively.
-//
-// The endpoint is intentionally raw — `GET /workspaces` exists in
-// public-api but isn't yet annotated for OpenAPI export, so we hand-call it
-// here instead of waiting for a generated SDK method.
 func resolveWorkspaceForKey(ctx context.Context, p *config.Profile, r *bufio.Reader) (string, error) {
-	cli, err := client.NewForBootstrap(p)
+	cli, err := client.New(p)
 	if err != nil {
 		return "", err
 	}

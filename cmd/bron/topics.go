@@ -105,8 +105,14 @@ Two baseline sources (mutually exclusive), then field-flag overlay.
   --json '{...}'      inline body JSON
   --<field> <value>   per-field flag, e.g. --params.amount=100
 
-Field flags override matching dot-paths in the baseline. Values are JSON-parsed
-when possible (numbers, booleans, arrays); otherwise sent as strings.
+Field flags override matching dot-paths in the baseline. A value for a string
+field is sent as text (--params.memo=1e5 stays "1e5"), with two exceptions: null clears
+the field, and a value in JSON quotes is sent without them. Booleans, arrays and
+objects are parsed as JSON.
+
+The API ignores a field it does not know. When --file or --json has one, for
+example "memoo" instead of "memo", the CLI prints a warning to stderr and still
+sends the request. Run "bron tx dry-run <type>" with the same body first.
 
 Examples:
   bron tx withdrawal --file ./tx.json --params.amount=250 --externalId=<idempotencyKey>

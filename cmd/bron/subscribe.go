@@ -6,18 +6,21 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	sdk "github.com/bronlabs/bron-sdk-go/sdk"
 	"github.com/bronlabs/bron-sdk-go/sdk/realtime"
 	"github.com/bronlabs/bron-sdk-go/sdk/types"
 
+	"github.com/bronlabs/bron-api-toolkit/catalog"
 	"github.com/bronlabs/bron-api-toolkit/output"
 	"github.com/bronlabs/bron-api-toolkit/qparam"
-	"github.com/bronlabs/bron-cli/internal/config"
 )
 
 // newTxSubscribeCmd builds `bron tx subscribe`.
@@ -27,18 +30,7 @@ import (
 // `sdk/api/transactions.go`. This file is a thin CLI surface — flag parsing,
 // signal handling, JSON-line output.
 func newTxSubscribeCmd(gf *globalFlags) *cobra.Command {
-	var (
-		accountID     string
-		accountIDs    string
-		txID          string
-		txIDs         string
-		statuses      string
-		statusNotIn   string
-		txTypes       string
-		createdAtFrom string
-		createdAtTo   string
-		withHistory   bool
-	)
+	var withHistory bool
 	cmd := &cobra.Command{
 		Use:   "subscribe",
 		Short: "Stream transaction updates over WebSocket (live-only by default)",
@@ -54,31 +46,39 @@ reshaping you'd normally do with --output / --columns.
 By default the CLI subscribes to live updates only, with no replay of existing
 matching transactions on connect. This is the right default for long-running
 watchers ("show me as transactions move into signing-required"). Pass
---with-history to also replay every currently-matching transaction on connect
-before the live stream begins (useful for scripts that need a full snapshot
-plus live tail in one command).
+--with-history to also replay the currently matching transactions on connect,
+one page of up to 1000, before the live stream begins. For a longer history page
+through ` + "`bron tx list`" + `.
 
-Filter flags mirror the list endpoint: --accountId, --accountIds,
---transactionId, --transactionIds, --transactionTypes, --transactionStatuses,
---transactionStatusNotIn, --createdAtFrom, --createdAtTo.`,
+Filters are those of ` + "`bron tx list`" + `, but the server checks live updates only against
+ids, externalId, account, account type, transaction type, status and dates. The
+flags marked "history only" (asset, addresses, loan, testnet, device, blockchain
+hash, isTerminated) narrow the --with-history replay and need that flag. Live
+updates keep coming for every asset and address, so check each one yourself. The
+asset is in params.assetId, and in fromAssetId, toAssetId or sourceAssetId of
+transactions that exchange or bridge assets.`,
 		Example: `  bron tx subscribe
   bron tx subscribe --with-history
   bron tx subscribe --transactionId <txId>                                  # follow one tx
   bron tx subscribe --transactionStatuses signing-required,waiting-approval
   bron tx subscribe --accountId <accountId> --transactionTypes withdrawal,bridge
   bron tx subscribe --transactionStatusNotIn canceled,expired,error
-  bron tx subscribe | jq 'select(.status=="signed") | .transactionId'`,
+  bron tx subscribe --externalId <externalId>
+  bron tx subscribe | jq 'select(.status=="signed") | .transactionId'
+  bron tx subscribe | jq 'select(.params.assetId=="<assetId>")'            # main asset only`,
 		RunE: func(c *cobra.Command, args []string) error {
-			cfg, err := config.Load()
+			values := map[string]string{}
+			c.Flags().Visit(func(f *pflag.Flag) { values[f.Name] = f.Value.String() })
+			filter, err := buildTxFilter(values, withHistory)
 			if err != nil {
 				return err
 			}
-			profile, err := cfg.Resolve(gf.profile)
+
+			profile, err := resolveProfile(gf)
 			if err != nil {
 				return err
 			}
-			workspace := firstNonEmpty(gf.workspace, profile.Workspace)
-			if workspace == "" {
+			if profile.Workspace == "" {
 				return fmt.Errorf("workspace not set")
 			}
 			keyBytes, err := profile.LoadKey()
@@ -111,23 +111,10 @@ Filter flags mirror the list endpoint: --accountId, --accountIds,
 
 			client := sdk.NewBronClientWithOptions(sdk.BronClientConfig{
 				APIKey:      strings.TrimSpace(string(keyBytes)),
-				WorkspaceID: workspace,
+				WorkspaceID: profile.Workspace,
 				BaseURL:     profile.BaseURL,
 				Proxy:       profile.Proxy,
 			}, sdkOpts...)
-
-			filter := buildTxFilter(txFilterArgs{
-				accountID:     accountID,
-				accountIDs:    accountIDs,
-				txID:          txID,
-				txIDs:         txIDs,
-				statuses:      statuses,
-				statusNotIn:   statusNotIn,
-				txTypes:       txTypes,
-				createdAtFrom: createdAtFrom,
-				createdAtTo:   createdAtTo,
-				withHistory:   withHistory,
-			})
 
 			ctx, cancel := signal.NotifyContext(c.Context(), os.Interrupt, syscall.SIGTERM)
 			defer cancel()
@@ -152,87 +139,92 @@ Filter flags mirror the list endpoint: --accountId, --accountIds,
 			return stream.Err()
 		},
 	}
-	cmd.Flags().StringVar(&accountID, "accountId", "", "filter by account ID")
-	cmd.Flags().StringVar(&accountIDs, "accountIds", "", "comma-separated account IDs")
-	cmd.Flags().StringVar(&txID, "transactionId", "", "follow one transaction by ID")
-	cmd.Flags().StringVar(&txIDs, "transactionIds", "", "comma-separated transaction IDs")
-	cmd.Flags().StringVar(&statuses, "transactionStatuses", "", "comma-separated status filter (e.g. signing-required,waiting-approval)")
-	cmd.Flags().StringVar(&statusNotIn, "transactionStatusNotIn", "", "comma-separated statuses to exclude (e.g. canceled,expired,error)")
-	cmd.Flags().StringVar(&txTypes, "transactionTypes", "", "comma-separated transactionType filter (e.g. withdrawal,bridge)")
-	cmd.Flags().StringVar(&createdAtFrom, "createdAtFrom", "", "filter by created date since timestamp (ISO-8601 or epoch millis)")
-	cmd.Flags().StringVar(&createdAtTo, "createdAtTo", "", "filter by created date until timestamp (ISO-8601 or epoch millis)")
-	cmd.Flags().BoolVar(&withHistory, "with-history", false, "also replay every currently-matching transaction on connect, before the live stream begins (off by default — most watchers want live-only)")
+	for _, q := range subscribeFilters() {
+		help := flagHelp(q.Type, q.Format, q.Description, q.Enum, false)
+		if !liveTxFilters[q.Name] {
+			help = "history only, live updates ignore it: " + help
+		}
+		cmd.Flags().String(q.Name, "", help)
+	}
+	cmd.Flags().BoolVar(&withHistory, "with-history", false, "also replay up to 1000 currently matching transactions on connect, before the live stream begins (off by default — most watchers want live-only)")
 	return cmd
 }
 
-// txFilterArgs groups flag values for the SUBSCRIBE envelope body. Adding to
-// this struct + a single `if v != "" filter[k] = ...` line below is the only
-// place new filters need to be wired through — no other call sites.
-type txFilterArgs struct {
-	accountID     string
-	accountIDs    string
-	txID          string
-	txIDs         string
-	statuses      string
-	statusNotIn   string
-	txTypes       string
-	createdAtFrom string
-	createdAtTo   string
-	withHistory   bool
+// liveTxFilters are the filters the server applies to live updates. It ignores
+// the rest there, so a filter missing here is announced as history only.
+var liveTxFilters = map[string]bool{
+	"transactionId":          true,
+	"transactionIds":         true,
+	"externalId":             true,
+	"accountId":              true,
+	"accountIds":             true,
+	"accountTypes":           true,
+	"transactionTypes":       true,
+	"transactionStatuses":    true,
+	"transactionStatusNotIn": true,
+	"riskScoreThreshold":     true,
+	"createdAtFrom":          true,
+	"createdAtTo":            true,
+	"updatedAtFrom":          true,
+	"updatedAtTo":            true,
+	"terminatedAtFrom":       true,
+	"terminatedAtTo":         true,
 }
 
-// buildTxFilter assembles the SUBSCRIBE envelope body as a map. Map (vs the
-// typed TransactionsQuery) lets us send `limit` as a JSON number — backend's
-// Long limit field doesn't coerce "0" → 0L over WS. Strings/arrays for the
-// other filters work the same in both shapes.
-//
-// `limit: 0` tells the backend to skip the snapshot replay and only stream
-// live updates — that's the default for `bron tx subscribe`. The user opts
-// into replay with --with-history, which omits the limit and lets the
-// backend send everything matching the filter on connect.
-func buildTxFilter(args txFilterArgs) map[string]interface{} {
+var notTxFilters = map[string]bool{
+	"limit":                        true,
+	"offset":                       true,
+	"sortBy":                       true,
+	"sortDirection":                true,
+	"includeEvents":                true,
+	"includeCurrentSigningRequest": true,
+	"includeAttestationSignature":  true,
+}
+
+func subscribeFilters() []catalog.HelpQueryParam {
+	return slices.DeleteFunc(slices.Clone(catalog.HelpEntries["tx"]["list"].QueryParams), func(q catalog.HelpQueryParam) bool {
+		return notTxFilters[q.Name]
+	})
+}
+
+func buildTxFilter(values map[string]string, withHistory bool) (map[string]interface{}, error) {
 	filter := map[string]interface{}{}
-	if args.accountID != "" {
-		filter["accountId"] = args.accountID
-	}
-	if args.accountIDs != "" {
-		filter["accountIds"] = splitCSV(args.accountIDs)
-	}
-	if args.txID != "" {
-		filter["transactionId"] = args.txID
-	}
-	if args.txIDs != "" {
-		filter["transactionIds"] = splitCSV(args.txIDs)
-	}
-	if args.statuses != "" {
-		filter["transactionStatuses"] = splitCSV(args.statuses)
-	}
-	if args.statusNotIn != "" {
-		filter["transactionStatusNotIn"] = splitCSV(args.statusNotIn)
-	}
-	if args.txTypes != "" {
-		filter["transactionTypes"] = splitCSV(args.txTypes)
-	}
-	for k, v := range map[string]string{
-		"createdAtFrom": args.createdAtFrom,
-		"createdAtTo":   args.createdAtTo,
-	} {
-		if v == "" {
+	for _, q := range subscribeFilters() {
+		value, ok := values[q.Name]
+		if !ok {
 			continue
 		}
-		coerced, err := qparam.MaybeDate(k, v)
-		if err != nil {
-			// Surface as a backend-level filter mismatch rather than a CLI
-			// hard-fail — the WS dispatcher will reject invalid timestamps.
-			filter[k] = v
+		if !withHistory && !liveTxFilters[q.Name] {
+			return nil, fmt.Errorf("--%s narrows only the history: add --with-history, and check live updates yourself, the server does not apply this filter to them", q.Name)
+		}
+		if value == "" {
 			continue
 		}
-		filter[k] = coerced
+
+		switch {
+		case q.Type == "array" || strings.HasSuffix(q.Type, "[]"):
+			filter[q.Name] = splitCSV(value)
+
+		case q.Type == "boolean":
+			b, err := strconv.ParseBool(value)
+			if err != nil {
+				return nil, fmt.Errorf("--%s: %q is not true or false", q.Name, value)
+			}
+			filter[q.Name] = b
+
+		default:
+			coerced, err := qparam.MaybeDate(q.Name, value)
+			if err != nil {
+				return nil, err
+			}
+			filter[q.Name] = coerced
+		}
 	}
-	if !args.withHistory {
+
+	if !withHistory {
 		filter["limit"] = 0
 	}
-	return filter
+	return filter, nil
 }
 
 func splitCSV(s string) []string {

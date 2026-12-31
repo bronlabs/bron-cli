@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
 	"github.com/bronlabs/bron-api-toolkit/catalog"
 )
 
@@ -158,13 +161,13 @@ func tokenizeShell(s string) []string {
 // catalog.HelpEntries (because they're hand-written in cmd/bron/, not
 // emitted by cligen). The map value is the set of valid flag names.
 var handwrittenTxVerbs = map[string]map[string]bool{
-	"subscribe": {
-		"accountId":           true,
-		"transactionStatuses": true,
-		"transactionTypes":    true,
-		"no-history":          true,
-		"correlation-id":      true,
-	},
+	"subscribe": flagNames(newTxSubscribeCmd(&globalFlags{})),
+}
+
+func flagNames(cmd *cobra.Command) map[string]bool {
+	names := map[string]bool{}
+	cmd.Flags().VisitAll(func(f *pflag.Flag) { names[f.Name] = true })
+	return names
 }
 
 func validateHandwrittenTxVerb(t *testing.T, loc string, rest []string, verb string, validFlags, globals map[string]bool) {

@@ -78,14 +78,11 @@ const rootExample = `  bron help
 
   bron tx allowance           # see "bron tx allowance --help" for params
   bron tx bridge
-  bron tx defi
-  bron tx defi-message
   bron tx intents
   bron tx intent-solver-settlement
   bron tx stake-delegation
   bron tx stake-undelegation
   bron tx stake-claim
-  bron tx stake-withdrawal
   bron tx address-creation
   bron tx address-activation
 
@@ -131,6 +128,7 @@ const rootExample = `  bron help
   bron transaction-limits get <limitId>
 
   bron workspace info --includeSettings true
+  bron workspace list                                  # find the workspace of an API key
 
   bron assets list --search btc --assetType blockchain --networkIds ETH --limit 50
   bron assets get <assetId>

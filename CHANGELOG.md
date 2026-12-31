@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.26 — 2026-12-31
+
+### Added
+- `bron tx confidential-withdrawal`, `nft-allowance`, `nft-withdrawal`, `raw-message`, `raw-transaction`, `shield`, `stake-take-reward`, `unshield` and `zama-decrypt` transaction types.
+- `bron workspace list` — the workspace of the API key; it works before a workspace ID is configured.
+- `bron tx subscribe` takes the filters of `bron tx list`. The server does not apply asset, address, loan, testnet, device, blockchain hash and `isTerminated` filters to live updates: these flags narrow only the replayed history and need `--with-history`.
+- `bron tx list --includeArchivedAccounts` and `--excludeFeeOnly`.
+- Events carry `riskScore`; more transaction statuses, event types and intent statuses are described.
+- A warning on stderr when the body in `--json` or `--file` has a field the API does not know. The request is still sent.
+
+### Changed
+- Built on bron-api-toolkit v0.4.8 (OpenAPI spec of 2026-12-31).
+- Text fields are sent exactly as typed: `--params.memo=1e5` and an all-digit `--externalId` used to go out as numbers, and the memo came back as `1E+5`.
+- MCP: a write tool refuses a field the API does not know and lists the accepted ones. `memoo` instead of `memo` used to create a transfer without a memo.
+- MCP: `bron_tx_<type>` tools accept a nested `params` object. A number longer than 15 digits in a text field is refused: pass it as a string.
+- MCP: `bron_tx_approve` is described as a tool for `waiting-approval` only.
+- `bron tx subscribe` honors `--base-url`, `--key-file` and `--proxy`, and rejects an invalid date.
+
+### Fixed
+- `bron tx approve`, `decline` and `cancel` work without flags, over MCP too.
+- `bron tx list --embed assets` and `bron balances list --embed prices|networks` convert dates like the plain commands and reject an invalid one.
+- MCP: the 50-transaction cap of `bron_tx_bulk_create` covers every input shape.
+- MCP: the net flow recipes no longer count loyalty rewards twice, and they include holding fees, refunds, confidential transfers and Bron Lock tokens.
+- `--schema` and `--help` show examples of numbers, booleans, lists and objects.
+
+### Removed
+- `bron tx defi`, `defi-message` and `stake-withdrawal` with their MCP tools: an API key cannot create these transactions.
+- MCP: the `reason` argument of `bron_tx_accept_deposit_offer` and `bron_tx_reject_outgoing_offer`; the API never read it.
+
 ## 0.3.25 — 2026-12-15
 
 ### Added

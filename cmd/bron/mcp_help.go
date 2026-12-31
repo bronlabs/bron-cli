@@ -81,10 +81,10 @@ var helpTopics = map[string]string{
 		"```\n{total: ([.transactions[]._embedded.events[]? | (.usdAmount // \"0\" | tonumber)] | add // 0), events: ([.transactions[]._embedded.events[]?] | length), hasMore: ._embedded.hasMore}\n```\n\n" +
 		"**Net USD flow** (transfers in and rewards positive, transfers out and fees\n" +
 		"negative, borrowed funds positive, repaid or liquidated negative, everything\n" +
-		"else 0; a `loyalty-reward` is 0 because its transfer is a separate `in`):\n" +
-		"```\n{netUsd: ([.transactions[]._embedded.events[]? | (.usdAmount // \"0\" | tonumber) * (if .eventType | IN(\"in\",\"nft-in\",\"stake-earn-reward\",\"canton-reward\",\"loan-borrow\") then 1 elif .eventType | IN(\"out\",\"fee\",\"nft-out\",\"negative-deposit\",\"canton-holding-fee\",\"loan-repay\",\"loan-liquidation\") then -1 else 0 end)] | add // 0), events: ([.transactions[]._embedded.events[]?] | length), hasMore: ._embedded.hasMore}\n```\n\n" +
+		"else 0; a `loyalty-reward` is 0 because its transfer is a separate `in`; a `refund` is +1 except on Canton):\n" +
+		"```\n{netUsd: ([.transactions[]._embedded.events[]? | (.usdAmount // \"0\" | tonumber) * " + catalog.EventSignJq + "] | add // 0), events: ([.transactions[]._embedded.events[]?] | length), hasMore: ._embedded.hasMore}\n```\n\n" +
 		"**Net amount per asset:**\n" +
-		"```\n{assets: ([.transactions[]._embedded.events[]? | {k:(.assetId+\"|\"+.symbol), amt:((.amount // \"0\" | tonumber)*(if .eventType | IN(\"in\",\"nft-in\",\"stake-earn-reward\",\"canton-reward\",\"loan-borrow\") then 1 elif .eventType | IN(\"out\",\"fee\",\"nft-out\",\"negative-deposit\",\"canton-holding-fee\",\"loan-repay\",\"loan-liquidation\") then -1 else 0 end))}]\n| group_by(.k) | map({asset:.[0].k, net:(map(.amt)|add)})), events: ([.transactions[]._embedded.events[]?] | length), hasMore: ._embedded.hasMore}\n```\n\n" +
+		"```\n{assets: ([.transactions[]._embedded.events[]? | {k:(.assetId+\"|\"+.symbol), amt:((.amount // \"0\" | tonumber)*" + catalog.EventSignJq + ")}]\n| group_by(.k) | map({asset:.[0].k, net:(map(.amt)|add)})), events: ([.transactions[]._embedded.events[]?] | length), hasMore: ._embedded.hasMore}\n```\n\n" +
 		"**Count by status** (without `terminatedAtTo`; approximate across pages while\n" +
 		"transactions change status):\n" +
 		"```\n{statuses: (.transactions | group_by(.status) | map({status:.[0].status, n:length})), hasMore: ._embedded.hasMore}\n```\n",

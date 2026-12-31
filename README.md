@@ -130,14 +130,11 @@ Examples:
 
   bron tx allowance           # see "bron tx allowance --help" for params
   bron tx bridge
-  bron tx defi
-  bron tx defi-message
   bron tx intents
   bron tx intent-solver-settlement
   bron tx stake-delegation
   bron tx stake-undelegation
   bron tx stake-claim
-  bron tx stake-withdrawal
   bron tx address-creation
   bron tx address-activation
 
@@ -190,6 +187,7 @@ Examples:
   bron transaction-limits get <limitId>
 
   bron workspace info --includeSettings true
+  bron workspace list                                  # find the workspace of an API key
 
   bron assets list --search btc --assetType blockchain --networkIds ETH --limit 50
   bron assets get <assetId>
@@ -316,13 +314,13 @@ Bron Desktop has its own built-in MCP server when installed — use that for ope
 
 ## Live updates (`bron tx subscribe`)
 
-`bron tx subscribe` is "GET extended" — same filters as `bron tx list`, but the connection stays open. The server replays the historical match as the first batch, then streams live updates as they happen. Output is JSONL only (`--output` is ignored for this command); pipe to `jq` for any reshaping.
+`bron tx subscribe` takes the filters of `bron tx list`, but the connection stays open and transaction updates arrive as they happen. Output is JSONL only (`--output` is ignored for this command); pipe to `jq` for any reshaping.
 
 ```bash
 # Live-only, no history (recommended for long-running watchers).
 bron tx subscribe
 
-# Filter the same way you would on `bron tx list`.
+# These filters apply to live updates.
 bron tx subscribe --transactionStatuses signing-required,waiting-approval
 bron tx subscribe --accountId <accountId> --transactionTypes withdrawal,bridge
 
@@ -330,7 +328,14 @@ bron tx subscribe --accountId <accountId> --transactionTypes withdrawal,bridge
 bron tx subscribe | jq 'select(.status == "completed")'
 ```
 
-By default `bron tx subscribe` is live-only: no replay on connect, just the stream. Pass `--with-history` if you also want every currently-matching transaction replayed first — useful for "snapshot + tail" scripts, but can be a lot on a busy workspace.
+By default `bron tx subscribe` is live-only: no replay on connect, just the stream. Pass `--with-history` if you also want the currently matching transactions replayed first — one page of up to 1000, useful for "snapshot + tail" scripts. For a longer history page through `bron tx list`.
+
+**Not every filter applies to live updates.** The server checks them only against transaction ids, `externalId`, account, account type, transaction type, status and dates. The other filters (`--assetIds`, `--address`, `--fromAddress`, `--toAddress`, `--toAccountId`, `--loanId`, `--isTestnet`, `--canSignWithDeviceId`, `--blockchainTxId`, `--isTerminated`, `--includeArchivedAccounts`, `--excludeFeeOnly`) act only on the replayed history, so the CLI refuses them without `--with-history`. Live updates still arrive for every asset and address: check each one before you act on it.
+
+```bash
+# Live updates of one asset, exchanges and bridges included, network fees not.
+bron tx subscribe | jq 'select(.params | [.assetId, .fromAssetId, .toAssetId, .sourceAssetId] | index("<assetId>"))'
+```
 
 ## Output formats and queries
 

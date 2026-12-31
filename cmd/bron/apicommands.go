@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/bronlabs/bron-api-toolkit/body"
 	"github.com/bronlabs/bron-api-toolkit/catalog"
+	"github.com/bronlabs/bron-api-toolkit/mcptools"
 	"github.com/bronlabs/bron-api-toolkit/output"
 	"github.com/bronlabs/bron-api-toolkit/qparam"
 	"github.com/bronlabs/bron-cli/internal/client"
@@ -75,7 +77,7 @@ func newEndpointCmd(verb string, e catalog.HelpEntry, provide clientProvider) *c
 			pathParams := pathParamsFromArgs(e.PathArgs, args)
 			var payload interface{}
 			if hasBody {
-				payload, err = composeBody(e, fvals, fileFlag, jsonFlag)
+				payload, err = composeBody(cmd.ErrOrStderr(), e, fvals, fileFlag, jsonFlag)
 				if err != nil {
 					return err
 				}
@@ -159,7 +161,7 @@ func newTxShortcutCmd(key string, sc catalog.TxShortcut, provide clientProvider,
 			for _, p := range sc.ParamDefs {
 				fields["params."+p.DotPath] = *paramVals[p.DotPath]
 			}
-			payload, err := body.Compose(baseline, fields)
+			payload, err := composeChecked(cmd.ErrOrStderr(), baseline, fields, sc.FieldTypes())
 			if err != nil {
 				return err
 			}
@@ -224,7 +226,7 @@ func pathParamsFromArgs(names, args []string) map[string]string {
 	return out
 }
 
-func composeBody(e catalog.HelpEntry, fvals map[string]*string, fileFlag, jsonFlag string) (interface{}, error) {
+func composeBody(stderr io.Writer, e catalog.HelpEntry, fvals map[string]*string, fileFlag, jsonFlag string) (interface{}, error) {
 	baseline, err := body.Parse(fileFlag, jsonFlag)
 	if err != nil {
 		return nil, err
@@ -233,12 +235,23 @@ func composeBody(e catalog.HelpEntry, fvals map[string]*string, fileFlag, jsonFl
 	for _, f := range e.BodyFields {
 		fields[f.DotPath] = *fvals[f.DotPath]
 	}
-	payload, err := body.Compose(baseline, fields)
+	payload, err := composeChecked(stderr, baseline, fields, e.FieldTypes())
 	if err != nil {
 		return nil, err
 	}
 	if err := qparam.CoerceBodyDates(payload); err != nil {
 		return nil, err
+	}
+	return payload, nil
+}
+
+func composeChecked(stderr io.Writer, baseline interface{}, fields, types map[string]string) (interface{}, error) {
+	payload, err := body.ComposeTyped(baseline, fields, types)
+	if err != nil {
+		return nil, err
+	}
+	if err := mcptools.CheckBody(payload, types); err != nil {
+		fmt.Fprintf(stderr, "warning: the API ignores fields it does not know: %v\n", err)
 	}
 	return payload, nil
 }

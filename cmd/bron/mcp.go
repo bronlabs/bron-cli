@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -421,30 +422,25 @@ func registerTxShortcut(server *mcp.Server, cli *client.Client, name string, sc 
 	})
 }
 
-// runTxShortcut executes a tx shortcut — same code path as `bron tx <name>`.
 func runTxShortcut(ctx context.Context, cli *client.Client, name string, sc catalog.TxShortcut, in map[string]any) (any, error) {
-	baseline, err := mcptools.ExtractBodyBaseline(in)
-	if err != nil {
-		return nil, err
+	args := map[string]any{"transactionType": name}
+	for k, v := range in {
+		if k == "body" || k == "transactionType" && v == name {
+			continue
+		}
+
+		path := k
+		if !slices.Contains(sc.TopFields, k) && k != "params" && !strings.HasPrefix(k, "params.") {
+			path = "params." + k
+		}
+		if _, dup := args[path]; dup {
+			return nil, fmt.Errorf("%s is passed twice", path)
+		}
+		args[path] = v
 	}
 
-	fields := map[string]string{"transactionType": name}
-	for _, k := range sc.TopFields {
-		if s := mcptools.StringValue(in[k]); s != "" {
-			fields[k] = s
-		}
-	}
-	for _, p := range sc.Params {
-		if s := mcptools.StringValue(in[p]); s != "" {
-			fields["params."+p] = s
-		}
-	}
-
-	payload, err := body.Compose(baseline, fields)
+	payload, err := mcptools.ComposeBody(in, args, sc.FieldTypes())
 	if err != nil {
-		return nil, err
-	}
-	if err := mcptools.CoerceBodyDates(payload); err != nil {
 		return nil, err
 	}
 

@@ -229,18 +229,22 @@ func topLevelProps(name string, expandArrays bool) []schemaProp {
 	return out
 }
 
-// firstExample picks one example from an OpenAPI schema property. Supports both
-// `example: "..."` and `examples: ["...", ...]` shapes. Returns "" when neither
-// is set. DocsMacro emits string examples only — the spec never carries
-// non-string example shapes today, so we don't bother with json.Marshal fallbacks.
 func firstExample(pm map[string]interface{}) string {
-	if v, ok := pm["example"].(string); ok && v != "" {
-		return v
-	}
+	candidates := []interface{}{pm["example"]}
 	if arr, ok := pm["examples"].([]interface{}); ok {
-		for _, x := range arr {
-			if s, ok := x.(string); ok && s != "" {
-				return s
+		candidates = append(candidates, arr...)
+	}
+
+	for _, c := range candidates {
+		switch v := c.(type) {
+		case nil:
+		case string:
+			if v != "" {
+				return v
+			}
+		default:
+			if b, err := json.Marshal(v); err == nil {
+				return string(b)
 			}
 		}
 	}

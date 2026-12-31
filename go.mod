@@ -3,7 +3,7 @@ module github.com/bronlabs/bron-cli
 go 1.27.4
 
 require (
-	github.com/bronlabs/bron-api-toolkit v0.4.7
+	github.com/bronlabs/bron-api-toolkit v0.4.8
 	github.com/bronlabs/bron-sdk-go v0.1.27
 	github.com/google/jsonschema-go v0.4.3
 	github.com/modelcontextprotocol/go-sdk v1.6.0

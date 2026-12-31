@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	sdkhttp "github.com/bronlabs/bron-sdk-go/sdk/http"
@@ -65,5 +66,38 @@ func TestDoSendsEmptyObjectForPostWithoutBody(t *testing.T) {
 		if bodies[method] != want[method] {
 			t.Errorf("%s body = %q, want %q", method, bodies[method], want[method])
 		}
+	}
+}
+
+func TestWorkspaceIsRequiredOnlyByPathsThatCarryIt(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	pair, err := auth.GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwk, err := pair.Private.MarshalCompact()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli, err := New(&config.Profile{BaseURL: srv.URL, APIKey: jwk})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out any
+	if err := cli.Do(context.Background(), http.MethodGet, "/workspaces", nil, nil, nil, &out); err != nil {
+		t.Errorf("GET /workspaces: %v", err)
+	}
+	if err := cli.Do(context.Background(), http.MethodGet, "/workspaces/{workspaceId}/accounts", nil, nil, nil, &out); err == nil || !strings.Contains(err.Error(), "workspace not set") {
+		t.Errorf("a workspace path without a workspace: got %v", err)
+	}
+	if len(paths) != 1 || paths[0] != "/workspaces" {
+		t.Errorf("requests sent: %v", paths)
 	}
 }
